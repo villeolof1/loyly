@@ -1,5 +1,7 @@
 import { createEffects } from './effects.js';
 import { rooms } from './rooms.js';
+import { createStove } from './stove.js';
+import { createWeather } from './weather.js';
 
 const byId = (id) => document.getElementById(id);
 const scene = document.querySelector('.scene');
@@ -12,6 +14,9 @@ const id = document.documentElement.dataset.room;
 const room = rooms[id];
 const storm = id === 'storm';
 const ladle = byId('ladle');
+const whisk = byId('whisk');
+const stoveButton = byId('stove-switch');
+const quiet = byId('quiet');
 const pourButton = byId('pour');
 const mute = byId('mute');
 const slider = byId('volume');
@@ -21,6 +26,9 @@ const fullscreen = byId('fullscreen');
 const settings = byId('settings');
 const settingsButton = byId('settings-button');
 const effects = createEffects(paint, motion, byId('temperature'));
+const stove = createStove(paint, motion, id, roomImage);
+const weather = createWeather(paint, motion, roomImage);
+const manual = [ladle, pourButton, whisk, stoveButton];
 
 const splashTime = 2.49;
 const pourEnd = 4.7;
@@ -31,8 +39,13 @@ const random = (a, b) => mix(a, b, Math.random());
 const sign = storm ? -1 : 1;
 let placement, scale, ox, oy, pixelRatio;
 let entered = false, muted = false, activePour = null, lastPour = -Infinity;
-let autoTimer, thunderTimer;
-let audio, master, readiness, buffers, ambienceGain;
+let autoTimer, thunderTimer, ritualTimer;
+let ritual = null;
+let fuelAdded = -Infinity;
+let lastAction = -Infinity;
+let stokesUntil = 0;
+let whiskTake = 0;
+let audio, master, readiness, buffers, ambienceGain, fireTone, fireGain;
 let nextPour = Math.random() < .5 ? 2 : 1;
 let nextThunder = 0;
 let rumble;
@@ -44,6 +57,7 @@ try {
   slider.value = Number.isFinite(saved.volume) ? clamp(saved.volume, 0, 100) : 60;
   auto.checked = saved.auto !== false;
   muted = saved.muted === true;
+  quiet.checked = saved.quiet === true;
   if (thunder) thunder.checked = saved.thunder !== false;
 } catch {
   // The room works when storage is unavailable.
@@ -52,7 +66,7 @@ try {
 function saveSettings() {
   try {
     localStorage.setItem(key, JSON.stringify({
-      volume: +slider.value, auto: auto.checked, muted, thunder: thunder?.checked
+      volume: +slider.value, auto: auto.checked, muted, thunder: thunder?.checked, quiet: quiet.checked
     }));
   } catch {
     // Settings still apply for this visit.
@@ -82,7 +96,7 @@ async function decode(file) {
   return audio.decodeAudioData(await response.arrayBuffer());
 }
 
-function play(buffer, { volume, loop = false, offset = 0, rise = .025 }) {
+function play(buffer, { volume, loop = false, offset = 0, rise = .025, pan = 0, bus = master }) {
   const source = audio.createBufferSource();
   const level = audio.createGain();
   const now = audio.currentTime;
@@ -90,10 +104,16 @@ function play(buffer, { volume, loop = false, offset = 0, rise = .025 }) {
   source.loop = loop;
   level.gain.setValueAtTime(0, now);
   level.gain.setTargetAtTime(volume, now, rise);
-  source.connect(level).connect(master);
+  const positioner = audio.createStereoPanner?.();
+  source.connect(level);
+  if (positioner) {
+    positioner.pan.value = pan;
+    level.connect(positioner).connect(bus);
+  } else level.connect(bus);
   source.onended = () => {
     source.disconnect();
     level.disconnect();
+    positioner?.disconnect();
   };
   source.start(now, offset);
   return { source, level };
@@ -115,11 +135,23 @@ function startAudio() {
     limiter.ratio.value = 4;
     master.connect(limiter).connect(audio.destination);
     audio.resume().catch(showSoundError);
-    const files = [room.bed, 'pour-1', 'pour-2', ...(storm ? ['fire', 'thunder-a', 'thunder-b'] : [])];
-    readiness = Promise.all(files.map(decode)).then(([bed, first, second, fire, thunderA, thunderB]) => {
-      buffers = { pours: [first, second], thunder: [thunderA, thunderB] };
-      ambienceGain = play(bed, { volume: room.bedLevel, loop: true, offset: Math.random() * bed.duration, rise: 1.1 }).level.gain;
-      if (fire) play(fire, { volume: .22, loop: true, offset: Math.random() * fire.duration, rise: 1.35 });
+    const prefix = storm ? 'pour' : 'winter-pour';
+    const files = [...room.beds.map(bed => bed.name), prefix + '-1', prefix + '-2', room.fire,
+      'whisk-1', 'whisk-2', 'stove-cue', ...(storm ? ['thunder-a', 'thunder-b'] : [])];
+    readiness = Promise.all(files.map(decode)).then((recordings) => {
+      const [first, second, fire, whiskA, whiskB, wood, thunderA, thunderB] = recordings.slice(room.beds.length);
+      buffers = { pours: [first, second], whisk: [whiskA, whiskB], wood, thunder: [thunderA, thunderB] };
+      ambienceGain = room.beds.map((bed, i) => {
+        const recording = recordings[i];
+        return play(recording, { volume: bed.level, loop: true, offset: Math.random() * recording.duration, rise: 1.15 }).level.gain;
+      });
+      fireTone = audio.createBiquadFilter();
+      fireTone.type = 'highshelf';
+      fireTone.frequency.value = 980;
+      fireTone.gain.value = room.fireTone;
+      fireTone.connect(master);
+      fireGain = play(fire, { volume: room.fireLevel, loop: true, offset: Math.random() * fire.duration,
+        rise: 1.2, pan: sign * .18, bus: fireTone }).level.gain;
     }).catch(showSoundError);
     updateSoundControls();
   } catch {
@@ -129,8 +161,11 @@ function startAudio() {
 
 function schedulePour() {
   clearTimeout(autoTimer);
-  if (!entered || !auto.checked || document.hidden) return;
-  autoTimer = setTimeout(beginPour, random(240000, 420000));
+  if (!entered || quiet.checked || !auto.checked || document.hidden) return;
+  autoTimer = setTimeout(() => {
+    if (ritual || activePour || performance.now() - lastAction < 40000) schedulePour();
+    else beginPour();
+  }, random(240000, 420000));
 }
 
 function stopThunder() {
@@ -143,16 +178,16 @@ function stopThunder() {
 
 function scheduleThunder(first = false) {
   clearTimeout(thunderTimer);
-  if (!entered || !thunder?.checked || document.hidden) return;
+  if (!entered || quiet.checked || !thunder?.checked || document.hidden) return;
   const delay = first ? random(38000, 72000) : random(65000, 155000);
   thunderTimer = setTimeout(() => {
-    if (!thunder.checked || document.hidden) return;
-    if (activePour) {
+    if (quiet.checked || !thunder.checked || document.hidden) return;
+    if (activePour || ritual) {
       scheduleThunder(true);
       return;
     }
     readiness?.then(() => {
-      if (!buffers || !thunder.checked || activePour || document.hidden) return;
+      if (!buffers || quiet.checked || !thunder.checked || activePour || ritual || document.hidden) return;
       const selection = buffers.thunder[nextThunder];
       nextThunder = 1 - nextThunder;
       rumble = play(selection, { volume: random(.37, .49), rise: .35 });
@@ -165,25 +200,96 @@ function scheduleThunder(first = false) {
 }
 
 function beginPour() {
-  if (!entered || activePour) return;
+  if (!entered || activePour || ritual) return;
   stopThunder();
   const event = { start: performance.now(), landed: false };
   activePour = event;
-  pourButton.setAttribute('aria-disabled', 'true');
-  ladle.setAttribute('aria-disabled', 'true');
+  lastAction = event.start;
+  setBusy(true);
   nextPour = nextPour === 1 ? 2 : 1;
   const take = nextPour - 1;
   readiness?.then(() => {
     if (!buffers || activePour !== event) return;
     const offset = (performance.now() - event.start) / 1000;
     if (offset >= splashTime) return;
-    play(buffers.pours[take], { volume: .84, offset });
+    play(buffers.pours[take], { volume: room.pourLevel, offset, pan: sign * .17 });
     const impact = audio.currentTime + splashTime - offset;
-    ambienceGain.cancelScheduledValues(audio.currentTime);
-    ambienceGain.setTargetAtTime(room.bedLevel * .76, impact, .5);
-    ambienceGain.setTargetAtTime(room.bedLevel, impact + 5.2, 1.9);
+    ambienceGain.forEach((gain, i) => {
+      const level = room.beds[i].level;
+      gain.cancelScheduledValues(audio.currentTime);
+      gain.setTargetAtTime(level * .78, impact, .50);
+      gain.setTargetAtTime(level, impact + 5.2, 1.9);
+    });
   });
   schedulePour();
+}
+
+function setBusy(busy) {
+  for (const control of manual) {
+    if (busy) control.setAttribute('aria-disabled', 'true');
+    else control.removeAttribute('aria-disabled');
+  }
+}
+
+function scheduleRitual() {
+  clearTimeout(ritualTimer);
+  if (!entered || quiet.checked || document.hidden) return;
+  ritualTimer = setTimeout(() => {
+    const now = performance.now();
+    if (ritual || activePour || rumble || now - lastAction < 44000) {
+      scheduleRitual();
+      return;
+    }
+    const addWood = now >= stokesUntil && Math.random() < .34;
+    beginRitual(addWood ? 'wood' : 'whisk');
+  }, random(156000, 267000));
+}
+
+function beginRitual(kind) {
+  if (!entered || activePour || ritual) return;
+  stopThunder();
+  const step = { kind, start: performance.now(), take: whiskTake };
+  lastAction = step.start;
+  ritual = step;
+  setBusy(true);
+  if (kind === 'wood') stokesUntil = step.start + 430000;
+  else whiskTake = 1 - whiskTake;
+  readiness?.then(() => {
+    if (!buffers || ritual !== step) return;
+    const offset = (performance.now() - step.start) / 1000;
+    const buffer = kind === 'wood' ? buffers.wood : buffers.whisk[step.take];
+    if (offset >= buffer.duration) return;
+    play(buffer, { volume: kind === 'wood' ? .87 : room.whiskLevel, offset, pan: sign * (kind === 'wood' ? .21 : -.29) });
+    if (kind !== 'wood' || offset >= 5.85) return;
+    const now = audio.currentTime;
+    const at = (seconds) => now + Math.max(0, seconds - offset);
+    for (const gain of [fireGain, fireTone.gain]) gain.cancelScheduledValues(now);
+    fireGain.setTargetAtTime(room.fireLevel * 1.38, at(.58), .34);
+    fireTone.gain.setTargetAtTime(2.1, at(.58), .35);
+    fireGain.setTargetAtTime(room.fireLevel, at(5.85), .40);
+    fireTone.gain.setTargetAtTime(room.fireTone, at(5.85), .36);
+  });
+  scheduleRitual();
+}
+
+function drawWhisk(t, take) {
+  const prop = placement.whisk;
+  const beats = take === 0 ? [1.03,1.49,1.98,3.24,3.71,4.17] : [1.01,1.48,2.34,2.79,3.24,3.76,4.25];
+  const smooth = (p) => p*p*(3-2*p);
+  const rise = t >= 0 && !motion.matches
+    ? smooth(clamp((t-.18)/.56))*smooth(clamp((5.72-t)/1.07)) : 0;
+  let swing = 0;
+  if (rise) {
+    for (const beat of beats) {
+      const p = (t-beat+.23)/.51;
+      if (p>0 && p<1) swing += Math.sin(Math.PI*p)**2*.81;
+    }
+  }
+  const x = ox + (prop.x + sign*(swing*17-rise*20)*placement.effectScale)*scale;
+  const y = oy + (prop.y + (swing*22-rise*57)*placement.effectScale)*scale;
+  whisk.style.width = prop.width*scale+'px';
+  whisk.style.transform = 'translate('+x+'px,'+y+'px) rotate('+((prop.angle - rise*23 + swing*18)*sign)+
+    'deg) scaleX('+sign*(1-.07*swing)+')';
 }
 
 function resize() {
@@ -194,13 +300,18 @@ function resize() {
   canvas.width = Math.round(rect.width * pixelRatio);
   canvas.height = Math.round(rect.height * pixelRatio);
   scale = Math.max(rect.width / placement.width, rect.height / placement.height);
-  ox = (rect.width - placement.width * scale) / 2;
+  const x = placement.positionX ?? .5;
+  roomImage.style.objectPosition = (x*100)+'% 50%';
+  ox = (rect.width - placement.width*scale)*x;
   oy = (rect.height - placement.height * scale) / 2;
   if (oldPlacement !== placement) {
     effects.clearSteam();
     const now = performance.now();
     if (now - lastPour < clearTime * 1000) effects.addSteam(lastPour, placement.stones, placement.effectScale);
   }
+  const door=placement.stove.door;
+  stoveButton.style.cssText='left:'+(ox+door.x*scale)+'px;top:'+(oy+door.y*scale)+'px;width:'+
+    door.w*scale+'px;height:'+door.h*scale+'px';
   draw(performance.now());
 }
 
@@ -320,9 +431,17 @@ function draw(now) {
   paint.clearRect(0, 0, canvas.width / pixelRatio, canvas.height / pixelRatio);
   paint.translate(ox, oy);
   paint.scale(scale, scale);
-  effects.drawWeather(now, placement.pane, storm);
-  effects.drawFire(now, placement.fire);
+  const elapsed = ritual ? (now - ritual.start)/1000 : -1;
+  const wood = ritual?.kind === 'wood' ? elapsed : -1;
+  if (wood >= 3.23 && fuelAdded < ritual.start) fuelAdded = ritual.start + 3230;
+  weather.draw(now, placement.pane, storm, placement.effectScale);
+  stove.draw(now, placement.stove, placement === room.portrait ? 'portrait' : 'wide', wood, (now-fuelAdded)/1000);
   effects.drawGauge(now, placement.gauge, room.warm, lastPour);
+  drawWhisk(ritual?.kind === 'whisk' ? elapsed : -1, ritual?.take);
+  if (ritual && elapsed >= (ritual.kind === 'wood' ? 7.15 : 6.4)) {
+    ritual = null;
+    setBusy(false);
+  }
 
   const t = activePour ? (now - activePour.start) / 1000 : 0;
   drawLadle(t < pourEnd ? t : 0);
@@ -335,7 +454,7 @@ function draw(now) {
     }
     if (t >= 11) {
       activePour = null;
-      for (const button of [ladle, pourButton]) button.removeAttribute('aria-disabled');
+      setBusy(false);
     }
   }
   effects.drawSteam(now);
@@ -357,12 +476,13 @@ function setSettings(open) {
 byId('enter').addEventListener('click', (event) => {
   entered = true;
   startAudio();
-  for (const name of ['header', 'main-control', 'ladle']) byId(name).hidden = false;
+  for (const name of ['header', 'main-control', 'ladle', 'whisk', 'stove-switch']) byId(name).hidden = false;
   byId('entry').hidden = true;
   fullscreen.hidden = !document.fullscreenEnabled;
   if (event.detail === 0) pourButton.focus({ preventScroll: true });
   schedulePour();
   scheduleThunder(true);
+  scheduleRitual();
 });
 mute.addEventListener('click', () => {
   muted = !muted;
@@ -382,6 +502,15 @@ auto.addEventListener('change', () => {
 thunder?.addEventListener('change', () => {
   if (!thunder.checked) stopThunder();
   scheduleThunder(true);
+  saveSettings();
+});
+quiet.addEventListener('change', () => {
+  auto.disabled = quiet.checked;
+  if (thunder) thunder.disabled = quiet.checked;
+  if (quiet.checked) stopThunder();
+  schedulePour();
+  scheduleThunder(true);
+  scheduleRitual();
   saveSettings();
 });
 settingsButton.addEventListener('click', () => setSettings(settings.hidden));
@@ -412,15 +541,20 @@ document.addEventListener('fullscreenchange', () => {
 });
 pourButton.addEventListener('click', beginPour);
 ladle.addEventListener('click', beginPour);
+whisk.addEventListener('click', () => beginRitual('whisk'));
+stoveButton.addEventListener('click', () => beginRitual('wood'));
 document.addEventListener('visibilitychange', () => {
   schedulePour();
   scheduleThunder(true);
+  scheduleRitual();
 });
 addEventListener('pagehide', () => { audio?.suspend().catch(() => {}); });
 addEventListener('pageshow', (event) => { if (event.persisted && entered) startAudio(); });
 addEventListener('resize', resize);
 portrait.addEventListener('change', resize);
 roomImage.addEventListener('load', resize);
+auto.disabled = quiet.checked;
+if (thunder) thunder.disabled = quiet.checked;
 updateSoundControls();
 resize();
 requestAnimationFrame(tick);

@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#180f0a">
-<title>Löyly · Winter Smoke Sauna</title>
+<title>Löyly · Winter Sauna</title>
 <link rel="stylesheet" href="room.css">
 <script type="module" src="room.js"></script>
 <script defer src="../sauna-picker.js" data-room="winter"></script>
 </head>
 <body>
-<main class="scene" aria-label="Winter Smoke Sauna">
+<main class="scene" aria-label="Winter Sauna">
   <picture>
     <source media="(max-aspect-ratio: 4/5)" srcset="assets/winter-portrait.webp">
     <img class="room" src="assets/winter.webp" alt="" draggable="false">
@@ -19,8 +19,12 @@
   <div class="shade"></div>
   <output id="temperature" class="visually-hidden" aria-label="Sauna temperature" aria-live="off">81 °C</output>
   <button class="ladle" id="ladle" aria-label="Pour water onto the sauna stones" hidden><img src="assets/ladle.webp" alt="" draggable="false"></button>
+  <button class="room-prop whisk" id="whisk" aria-label="Use the birch whisk" title="Use the birch whisk" hidden>
+    <img src="assets/whisk.webp" alt="" draggable="false">
+  </button>
+  <button class="room-prop stove-switch" id="stove-switch" aria-label="Tend the fire" title="Tend the fire" hidden></button>
   <header class="header" id="header" hidden>
-    <div class="brand">Löyly<small>Winter Smoke Sauna</small></div>
+    <div class="brand">Löyly<small>Winter Sauna</small></div>
     <div class="controls">
       <button class="round" id="mute" title="Mute sound" aria-label="Mute sound" aria-pressed="false"></button>
       <button class="round" id="fullscreen" title="Enter fullscreen" aria-label="Enter fullscreen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
@@ -30,13 +34,19 @@
       <label class="setting">Volume <input type="range" id="volume" min="0" max="100" value="60"><output id="level" for="volume">60%</output></label>
       <label class="setting">Automatic löyly <input type="checkbox" id="automatic" checked></label>
 
+      <label class="setting">Quiet mode <input type="checkbox" id="quiet"></label>
       <details class="credits">
         <summary>Sound credits</summary>
         <p><a href="https://freesound.org/people/TSP-Talk/sounds/845502/" target="_blank" rel="noopener">Quiet Winter Night with Light Snow &amp; Wind</a> by TSP-Talk · CC0<br>
+        <a href="https://freesound.org/people/uniuniversal/sounds/620007/" target="_blank" rel="noopener">Wood Firestove</a> by uniuniversal · CC0<br>
         <a href="https://freesound.org/people/tonalt/sounds/361383/" target="_blank" rel="noopener">Sauna hiss / löyly</a> by tonalt · <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a><br>
         <a href="https://freesound.org/people/qubodup/sounds/210424/" target="_blank" rel="noopener">Scooping water</a> by qubodup · CC0<br>
         <a href="https://freesound.org/people/samuelcable/sounds/393494/" target="_blank" rel="noopener">Slosh A</a> by samuelcable · CC0<br>
         <a href="https://freesound.org/people/Rudmer_Rotteveel/sounds/699581/" target="_blank" rel="noopener">Water Pour Small Pan</a> by Rudmer Rotteveel · CC0<br>
+        <a href="https://freesound.org/people/YleArkisto/sounds/243502/" target="_blank" rel="noopener">Man taking a sauna</a> by YleArkisto · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br>
+        <a href="https://freesound.org/people/roscoetoon/sounds/26923/" target="_blank" rel="noopener">Ewood_stove</a> by roscoetoon · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a><br>
+        <a href="https://freesound.org/people/peridactyloptrix/sounds/213345/" target="_blank" rel="noopener">Stove door open, interior ambience, door close</a> by peridactyloptrix · CC0<br>
+        <a href="https://freesound.org/people/Vrymaa/sounds/734628/" target="_blank" rel="noopener">Wood logs – woodshed</a> by Vrymaa · CC0<br>
         Excerpts edited and mixed for these rooms.</p>
       </details>
       <p class="credits" id="sound-error" role="status" hidden></p>
@@ -50,7 +60,7 @@
   </div>
   <div class="entry" id="entry">
     <div class="entry-inner">
-      <h1>Winter Smoke Sauna</h1>
+      <h1>Winter Sauna</h1>
       <p>Snow falling on the frozen lake</p>
       <button class="enter" id="enter">Enter sauna</button>
       <small>Best with headphones</small>

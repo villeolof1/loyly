@@ -3,7 +3,7 @@
   const root = new URL('.', script.src);
   const rooms = [
     { id: 'lakeside', name: 'Lakeside', detail: 'Wood fire at dusk', path: './' },
-    { id: 'winter', name: 'Winter Smoke Sauna', detail: 'Snowfall and a hole in the ice', path: 'rooms/winter.html' },
+    { id: 'winter', name: 'Winter Sauna', detail: 'Snowfall and a hole in the ice', path: 'rooms/winter.html' },
     { id: 'storm', name: 'Storm Sauna', detail: 'Rain on the glass', path: 'rooms/storm.html' }
   ];
   const current = script.dataset.room || 'lakeside';

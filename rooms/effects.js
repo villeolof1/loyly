@@ -99,14 +99,6 @@ export function createEffects(paint, motion, temperature) {
     paint.restore();
   }
 
-  function glow(x, y, radius, strength, color) {
-    const light = paint.createRadialGradient(x, y, 0, x, y, radius);
-    light.addColorStop(0, 'rgba(' + color + ',' + strength + ')');
-    light.addColorStop(.38, 'rgba(' + color + ',' + strength * .48 + ')');
-    light.addColorStop(1, 'rgba(' + color + ',0)');
-    circle(x, y, radius, light);
-  }
-
   function steamTexture(variant) {
     const stamp = document.createElement('canvas');
     stamp.width = stamp.height = 160;
@@ -173,58 +165,6 @@ export function createEffects(paint, motion, temperature) {
     }
   }
 
-  const seeds = Array.from({ length: 108 }, () => ({
-    x: Math.random(),
-    y: Math.random(),
-    speed: Math.random()
-  }));
-
-  function drawWeather(now, pane, storm) {
-    if (motion.matches) return;
-    const t = now / 1000;
-    paint.save();
-    paint.beginPath();
-    paint.rect(pane.x, pane.y, pane.w, pane.h);
-    paint.clip();
-    for (const drop of seeds) {
-      const wind = storm ? .031 : .013;
-      const x = pane.x + ((drop.x + t * wind * (.66 + drop.speed)) % 1) * pane.w;
-      const y = pane.y + ((drop.y + t * (storm ? .18 : .037) * (.44 + drop.speed)) % 1) * pane.h;
-      if (storm) {
-        const length = 6 + drop.speed * 15;
-        const alpha = .08 + drop.speed * .13;
-        const glint = paint.createLinearGradient(x, y, x + 1.6, y + length);
-        glint.addColorStop(0, 'rgba(190,219,239,0)');
-        glint.addColorStop(1, 'rgba(201,228,244,' + alpha + ')');
-        paint.strokeStyle = glint;
-        paint.lineWidth = .55 + drop.speed * .5;
-        paint.beginPath();
-        paint.moveTo(x, y);
-        paint.quadraticCurveTo(x + 1, y + length * .56, x + 1.6, y + length);
-        paint.stroke();
-      } else {
-        circle(x + Math.sin(t * .6 + drop.y * 19) * 7, y, .72 + drop.speed * 1.55,
-          'rgba(211,233,251,' + (.17 + drop.speed * .27) + ')');
-      }
-    }
-    paint.restore();
-  }
-
-  function drawFire(now, fire) {
-    if (!fire || motion.matches) return;
-    const t = now / 1000;
-    const pulse = .095 + Math.sin(t * 3.2) * .029 + Math.sin(t * 5.9 + Math.cos(t)) * .019;
-    paint.save();
-    paint.globalCompositeOperation = 'screen';
-    glow(fire.x, fire.y, fire.radius * 1.3, pulse * .53, '228,94,34');
-    for (let i = 0; i < 4; i++) {
-      const x = fire.x + (i - 1.5) * fire.radius * .29;
-      const y = fire.y - 7 + Math.sin(t * 4.1 + i * 1.7) * 4;
-      glow(x, y, fire.radius * .34, pulse * (.72 + Math.sin(t * 6 + i * 2.4) * .3), '255,129,45');
-    }
-    paint.restore();
-  }
-
-  return { circle, drawWeather, drawFire, drawGauge, addSteam, drawSteam,
+  return { circle, drawGauge, addSteam, drawSteam,
     clearSteam: () => { clouds = []; } };
 }

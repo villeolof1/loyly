@@ -1,38 +1,65 @@
 export const rooms = {
   winter: {
-    bed: 'snow', bedLevel: .33, warm: 81,
+    beds: [{ name: 'snow', level: .38 }],
+    fire: 'iron-fire', fireLevel: .32, fireTone: -3.1,
+    warm: 83, pourLevel: 1.02, whiskLevel: .70,
     wide: {
-      width: 1536, height: 1024, effectScale: 1.05, ladleWidth: 188,
-      bucket: { x: 436, y: 657, lip: 669 },
-      stones: { x: 962, y: 534 },
-      gauge: { x: 638, y: 499, size: 108 },
-      pane: { x: 423, y: 153, w: 793, h: 237 }
+      width: 1536, height: 1024, effectScale: 1.02, ladleWidth: 222,
+      bucket: { x: 634, y: 637, lip: 657 },
+      stones: { x: 1066, y: 632 },
+      whisk: { x: 521, y: 820, width: 183, angle: -14 },
+      gauge: { x: 847, y: 526, size: 96 },
+      pane: { x: 533, y: 101, w: 457, h: 304 },
+      stove: {
+        door: { x: 992, y: 691, w: 208, h: 159 },
+        glass: { x: 1021, y: 717, w: 124, h: 108 },
+        sample: { x: 993, y: 664, w: 188, h: 26 }
+      }
     },
     portrait: {
-      width: 1024, height: 1536, effectScale: 1.26, ladleWidth: 203,
-      bucket: { x: 263, y: 1114, lip: 1130 },
-      stones: { x: 652, y: 884 },
-      gauge: { x: 265, y: 841, size: 129 },
-      pane: { x: 158, y: 391, w: 719, h: 314 }
+      width: 1024, height: 1536, effectScale: 1.18, ladleWidth: 213, positionX: .64,
+      bucket: { x: 461, y: 951, lip: 982 },
+      stones: { x: 794, y: 884 },
+      whisk: { x: 355, y: 1152, width: 198, angle: -12 },
+      gauge: { x: 633, y: 727, size: 110 },
+      pane: { x: 285, y: 223, w: 470, h: 348 },
+      stove: {
+        door: { x: 711, y: 963, w: 210, h: 182 },
+        glass: { x: 753, y: 992, w: 110, h: 128 },
+        sample: { x: 716, y: 928, w: 188, h: 30 }
+      }
     }
   },
   storm: {
-    bed: 'rain', bedLevel: .55, warm: 85,
+    beds: [{ name: 'rain', level: .40 }, { name: 'roof', level: .55 }],
+    fire: 'fire', fireLevel: .14, fireTone: -4,
+    warm: 85, pourLevel: .88, whiskLevel: .83,
     wide: {
-      width: 1536, height: 1024, effectScale: 1.08, ladleWidth: 229,
-      bucket: { x: 1179, y: 609, lip: 630 },
-      stones: { x: 686, y: 492 },
-      gauge: { x: 967, y: 605, size: 96 },
-      pane: { x: 140, y: 77, w: 1189, h: 360 },
-      fire: { x: 706, y: 773, radius: 104 }
+      width: 1536, height: 1024, effectScale: 1.02, ladleWidth: 226,
+      bucket: { x: 991, y: 687, lip: 712 },
+      stones: { x: 476, y: 486 },
+      whisk: { x: 1000, y: 835, width: 181, angle: -13 },
+      gauge: { x: 753, y: 580, size: 93 },
+      pane: { x: 524, y: 99, w: 655, h: 320 },
+      stove: {
+        door: { x: 370, y: 617, w: 232, h: 212 },
+        glass: { x: 406, y: 653, w: 152, h: 141 },
+        sample: { x: 374, y: 569, w: 214, h: 44 }
+      }
     },
     portrait: {
-      width: 1024, height: 1536, effectScale: 1.22, ladleWidth: 231,
-      bucket: { x: 723, y: 967, lip: 986 },
-      stones: { x: 276, y: 834 },
-      gauge: { x: 482, y: 851, size: 119 },
-      pane: { x: 105, y: 163, w: 828, h: 566 },
-      fire: { x: 268, y: 1152, radius: 113 }
+      width: 1024, height: 1536, effectScale: 1.20, ladleWidth: 218, positionX: .25,
+      bucket: { x: 643, y: 870, lip: 899 },
+      stones: { x: 247, y: 691 },
+      whisk: { x: 493, y: 1084, width: 183, angle: -12 },
+      gauge: { x: 463, y: 713, size: 110 },
+      pane: { x: 278, y: 201, w: 484, h: 335,
+        clip: [[272,182],[766,201],[766,541],[272,541]] },
+      stove: {
+        door: { x: 134, y: 839, w: 252, h: 268 },
+        glass: { x: 171, y: 880, w: 163, h: 191 },
+        sample: { x: 142, y: 775, w: 231, h: 57 }
+      }
     }
   }
 };
