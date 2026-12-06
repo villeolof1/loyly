@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-room="winter">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#180f0a">
+<title>Löyly · Winter Smoke Sauna</title>
+<link rel="stylesheet" href="room.css">
+<script type="module" src="room.js"></script>
+<script defer src="../sauna-picker.js" data-room="winter"></script>
+</head>
+<body>
+<main class="scene" aria-label="Winter Smoke Sauna">
+  <picture>
+    <source media="(max-aspect-ratio: 4/5)" srcset="assets/winter-portrait.webp">
+    <img class="room" src="assets/winter.webp" alt="" draggable="false">
+  </picture>
+  <canvas class="effects" aria-hidden="true"></canvas>
+  <div class="shade"></div>
+  <output id="temperature" class="visually-hidden" aria-label="Sauna temperature" aria-live="off">81 °C</output>
+  <button class="ladle" id="ladle" aria-label="Pour water onto the sauna stones" hidden><img src="assets/ladle.webp" alt="" draggable="false"></button>
+  <header class="header" id="header" hidden>
+    <div class="brand">Löyly<small>Winter Smoke Sauna</small></div>
+    <div class="controls">
+      <button class="round" id="mute" title="Mute sound" aria-label="Mute sound" aria-pressed="false"></button>
+      <button class="round" id="fullscreen" title="Enter fullscreen" aria-label="Enter fullscreen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+      <button class="round" id="settings-button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6m4 0h6M4 17h10m4 0h2"/><circle cx="12" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg></button>
+    </div>
+    <section class="settings" id="settings" aria-label="Sauna settings" hidden>
+      <label class="setting">Volume <input type="range" id="volume" min="0" max="100" value="60"><output id="level" for="volume">60%</output></label>
+      <label class="setting">Automatic löyly <input type="checkbox" id="automatic" checked></label>
+
+      <details class="credits">
+        <summary>Sound credits</summary>
+        <p><a href="https://freesound.org/people/TSP-Talk/sounds/845502/" target="_blank" rel="noopener">Quiet Winter Night with Light Snow &amp; Wind</a> by TSP-Talk · CC0<br>
+        <a href="https://freesound.org/people/tonalt/sounds/361383/" target="_blank" rel="noopener">Sauna hiss / löyly</a> by tonalt · <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a><br>
+        <a href="https://freesound.org/people/qubodup/sounds/210424/" target="_blank" rel="noopener">Scooping water</a> by qubodup · CC0<br>
+        <a href="https://freesound.org/people/samuelcable/sounds/393494/" target="_blank" rel="noopener">Slosh A</a> by samuelcable · CC0<br>
+        <a href="https://freesound.org/people/Rudmer_Rotteveel/sounds/699581/" target="_blank" rel="noopener">Water Pour Small Pan</a> by Rudmer Rotteveel · CC0<br>
+        Excerpts edited and mixed for these rooms.</p>
+      </details>
+      <p class="credits" id="sound-error" role="status" hidden></p>
+    </section>
+  </header>
+  <div class="main-control" id="main-control" hidden>
+    <button class="pour" id="pour">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2c-2.7 4-6.1 7.3-6.1 11.1a6.1 6.1 0 0 0 12.2 0c0-3.8-3.4-7.1-6.1-11.1zM9 15.4c.3 1.4 1 2.2 2.4 2.6"/></svg>
+      Add löyly
+    </button>
+  </div>
+  <div class="entry" id="entry">
+    <div class="entry-inner">
+      <h1>Winter Smoke Sauna</h1>
+      <p>Snow falling on the frozen lake</p>
+      <button class="enter" id="enter">Enter sauna</button>
+      <small>Best with headphones</small>
+    </div>
+  </div>
+  <noscript><p>This sauna needs JavaScript to animate the room and play sound.</p></noscript>
+</main>
+</body>
+</html>

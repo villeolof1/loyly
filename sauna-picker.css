@@ -1,0 +1,35 @@
+.sauna-picker-trigger {
+  position: fixed; right: max(19px, env(safe-area-inset-right)); bottom: max(27px, calc(env(safe-area-inset-bottom) + 18px)); z-index: 20;
+  display: inline-flex; align-items: center; gap: 8px; height: 45px; padding: 0 14px; border-radius: 999px;
+  color: #f9eddb; background: #21140fbd; border: 1px solid #f7d8ac49;
+  font: 500 12px/1 system-ui, sans-serif; letter-spacing: .03em; cursor: pointer; backdrop-filter: blur(12px);
+}
+.sauna-picker-trigger:hover { background:#3c271cee; border-color:#ffdfb683 }
+.sauna-picker-glyph { width: 14px; height: 12px; border: 1px solid currentColor; border-radius: 2px; position: relative; }
+.sauna-picker-glyph::after { position:absolute; content:""; inset:0 3px; border-inline:1px solid currentColor; opacity:.72; }
+.sauna-picker { position: fixed; inset:auto max(18px, env(safe-area-inset-right)) max(82px, calc(env(safe-area-inset-bottom) + 73px)) auto;
+  margin:0; width:min(390px, calc(100vw - 36px)); max-height:calc(100dvh - 100px); overflow:auto;
+  padding:0; color:#f9eddb; background:#221610; border:1px solid #f7d8ac54; border-radius:20px;
+  box-shadow:0 20px 70px #100703a6; font: 400 14px/1.35 system-ui,sans-serif; }
+.sauna-picker::backdrop {background:#10090570}
+.sauna-picker-content {padding:17px}
+.sauna-picker-header {display:flex; align-items:center; justify-content:space-between; margin:0 0 11px; gap:12px}
+.sauna-picker h2 {margin:0 0 0 3px; font:400 27px/1.1 Georgia,serif; letter-spacing:-.03em}
+.sauna-picker-close {width:39px;height:39px;border:1px solid #f7d8ac40;border-radius:50%;background:#34241b;color:inherit;font:23px/1 system-ui;cursor:pointer}
+.sauna-picker nav {display:grid;gap:6px}
+.sauna-picker a {min-width:0; display:grid; grid-template-columns:74px minmax(0,1fr) 16px; gap:12px; align-items:center;
+  text-decoration:none; color:inherit; border:1px solid transparent; padding:7px; border-radius:11px; }
+.sauna-picker a:hover,.sauna-picker a[aria-current] {background:#39281e;border-color:#f7d8ac4a}
+.sauna-picker a:focus-visible,.sauna-picker button:focus-visible,.sauna-picker-trigger:focus-visible {outline:2px solid #f6ba83;outline-offset:3px}
+.sauna-picker a img {width:74px;height:48px;display:block;object-fit:cover;border-radius:6px;background:#302319}
+.sauna-picker a strong,.sauna-picker a small {display:block}
+.sauna-picker a strong {font-weight:620;font-size:13px}
+.sauna-picker a small {color:#dacaaf;margin-top:3px;font-size:11px}
+.sauna-picker a i {font:normal 14px/1 system-ui; color:#e4b387}
+@media (max-width: 430px) {.sauna-picker-trigger {right:max(12px,env(safe-area-inset-right)); padding:0 10px; height:43px; gap:5px}}
+@media (max-height: 475px) {.sauna-picker-trigger {bottom:15px}.sauna-picker {bottom:65px;max-height:calc(100dvh - 78px)}}
+
+@media (max-width: 355px) {
+  .sauna-picker-trigger {width:43px; padding:0; justify-content:center}
+  .sauna-picker-trigger span:last-child {display:none}
+}
