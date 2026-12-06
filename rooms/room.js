@@ -28,7 +28,12 @@ const settingsButton = byId('settings-button');
 const effects = createEffects(paint, motion, byId('temperature'));
 const stove = createStove(paint, motion, id, roomImage);
 const weather = createWeather(paint, motion, roomImage);
-const manual = [ladle, pourButton, whisk, stoveButton];
+const manual = [ladle, pourButton, stoveButton];
+const actionStatus = document.createElement('span');
+actionStatus.className = 'action-status';
+actionStatus.setAttribute('role','status');
+actionStatus.hidden = true;
+scene.append(actionStatus);
 
 const splashTime = 2.49;
 const pourEnd = 4.7;
@@ -41,11 +46,13 @@ let placement, scale, ox, oy, pixelRatio;
 let entered = false, muted = false, activePour = null, lastPour = -Infinity;
 let autoTimer, thunderTimer, ritualTimer;
 let ritual = null;
+let whiskQueued = false;
 let fuelAdded = -Infinity;
 let lastAction = -Infinity;
 let stokesUntil = 0;
 let whiskTake = 0;
-let audio, master, readiness, buffers, ambienceGain, fireTone, fireGain;
+let audio, master, readiness, whiskReady, buffers, fireTone, fireGain;
+const ambienceGain = [];
 let nextPour = Math.random() < .5 ? 2 : 1;
 let nextThunder = 0;
 let rumble;
@@ -136,23 +143,34 @@ function startAudio() {
     master.connect(limiter).connect(audio.destination);
     audio.resume().catch(showSoundError);
     const prefix = storm ? 'pour' : 'winter-pour';
-    const files = [...room.beds.map(bed => bed.name), prefix + '-1', prefix + '-2', room.fire,
-      'whisk-1', 'whisk-2', 'stove-cue', ...(storm ? ['thunder-a', 'thunder-b'] : [])];
-    readiness = Promise.all(files.map(decode)).then((recordings) => {
-      const [first, second, fire, whiskA, whiskB, wood, thunderA, thunderB] = recordings.slice(room.beds.length);
-      buffers = { pours: [first, second], whisk: [whiskA, whiskB], wood, thunder: [thunderA, thunderB] };
-      ambienceGain = room.beds.map((bed, i) => {
-        const recording = recordings[i];
-        return play(recording, { volume: bed.level, loop: true, offset: Math.random() * recording.duration, rise: 1.15 }).level.gain;
+    const tries = new Map();
+    const load = (name) => {
+      if (!tries.has(name)) tries.set(name, decode(name).catch((error) => {
+        showSoundError();
+        return null;
+      }));
+      return tries.get(name);
+    };
+    whiskReady = Promise.all(['whisk-1','whisk-2'].map(load));
+    room.beds.forEach((bed, i) => {
+      load(bed.name).then((recording) => {
+        if (recording) ambienceGain[i] = play(recording, { volume: bed.level, loop: true,
+          offset: Math.random() * recording.duration, rise: 1.15 }).level.gain;
       });
-      fireTone = audio.createBiquadFilter();
-      fireTone.type = 'highshelf';
-      fireTone.frequency.value = 980;
-      fireTone.gain.value = room.fireTone;
-      fireTone.connect(master);
-      fireGain = play(fire, { volume: room.fireLevel, loop: true, offset: Math.random() * fire.duration,
-        rise: 1.2, pan: sign * .18, bus: fireTone }).level.gain;
-    }).catch(showSoundError);
+    });
+    fireTone = audio.createBiquadFilter();
+    fireTone.type = 'highshelf';
+    fireTone.frequency.value = 980;
+    fireTone.gain.value = room.fireTone;
+    fireTone.connect(master);
+    load(room.fire).then((fire) => {
+      if (fire) fireGain = play(fire, { volume: room.fireLevel, loop: true,
+        offset: Math.random() * fire.duration, rise: 1.2, pan: sign * .18, bus: fireTone }).level.gain;
+    });
+    const files = [prefix + '-1', prefix + '-2', 'stove-cue', ...(storm ? ['thunder-a', 'thunder-b'] : [])];
+    readiness = Promise.all(files.map(load)).then(([first, second, wood, thunderA, thunderB]) => {
+      buffers = { pours: [first, second], wood, thunder: [thunderA, thunderB] };
+    });
     updateSoundControls();
   } catch {
     showSoundError();
@@ -189,8 +207,9 @@ function scheduleThunder(first = false) {
     readiness?.then(() => {
       if (!buffers || quiet.checked || !thunder.checked || activePour || ritual || document.hidden) return;
       const selection = buffers.thunder[nextThunder];
+      if (!selection) return;
       nextThunder = 1 - nextThunder;
-      rumble = play(selection, { volume: random(.37, .49), rise: .35 });
+      rumble = play(selection, { volume: random(.20, .29), rise: .42 });
       rumble.source.addEventListener('ended', (event) => {
         if (rumble?.source === event.currentTarget) rumble = null;
       }, { once: true });
@@ -211,17 +230,51 @@ function beginPour() {
   readiness?.then(() => {
     if (!buffers || activePour !== event) return;
     const offset = (performance.now() - event.start) / 1000;
-    if (offset >= splashTime) return;
-    play(buffers.pours[take], { volume: room.pourLevel, offset, pan: sign * .17 });
-    const impact = audio.currentTime + splashTime - offset;
-    ambienceGain.forEach((gain, i) => {
-      const level = room.beds[i].level;
-      gain.cancelScheduledValues(audio.currentTime);
-      gain.setTargetAtTime(level * .78, impact, .50);
-      gain.setTargetAtTime(level, impact + 5.2, 1.9);
-    });
+    const pour = buffers.pours[take];
+    if (!pour || offset >= splashTime) return;
+    play(pour, { volume: room.pourLevel, offset, pan: sign * .17 });
+    const now = audio.currentTime;
+    const impact = now + splashTime - offset;
+    duckWeather(now, impact + 5.3, .46);
+    duckFire(impact, impact + 4.5, .82);
   });
   schedulePour();
+}
+
+function duckWeather(at, recover, depth) {
+  ambienceGain.forEach((gain, i) => {
+    const level = room.beds[i].level;
+    gain.cancelScheduledValues(audio.currentTime);
+    gain.setTargetAtTime(level * depth, at, .23);
+    gain.setTargetAtTime(level, recover, 1.1);
+  });
+}
+
+function duckFire(at, recover, depth) {
+  if (!fireGain) return;
+  fireGain.cancelScheduledValues(audio.currentTime);
+  fireGain.setTargetAtTime(room.fireLevel * depth, at, .27);
+  fireGain.setTargetAtTime(room.fireLevel, recover, .90);
+}
+
+function showQueuedWhisk(queued) {
+  whiskQueued = queued;
+  whisk.classList.toggle('is-queued',queued);
+  actionStatus.hidden = !queued;
+  actionStatus.textContent = queued ? 'Birch whisk queued' : '';
+}
+
+function requestWhisk() {
+  if (!entered || ritual?.kind === 'whisk') return;
+  if (activePour || ritual) showQueuedWhisk(true);
+  else beginRitual('whisk');
+}
+
+function finishAction() {
+  setBusy(false);
+  if (!whiskQueued) return;
+  showQueuedWhisk(false);
+  beginRitual('whisk');
 }
 
 function setBusy(busy) {
@@ -248,48 +301,84 @@ function scheduleRitual() {
 function beginRitual(kind) {
   if (!entered || activePour || ritual) return;
   stopThunder();
-  const step = { kind, start: performance.now(), take: whiskTake };
-  lastAction = step.start;
+  const step = { kind, start: kind === 'whisk' ? null : performance.now(), take: whiskTake };
+  lastAction = performance.now();
   ritual = step;
   setBusy(true);
-  if (kind === 'wood') stokesUntil = step.start + 430000;
-  else whiskTake = 1 - whiskTake;
-  readiness?.then(() => {
-    if (!buffers || ritual !== step) return;
-    const offset = (performance.now() - step.start) / 1000;
-    const buffer = kind === 'wood' ? buffers.wood : buffers.whisk[step.take];
-    if (offset >= buffer.duration) return;
-    play(buffer, { volume: kind === 'wood' ? .87 : room.whiskLevel, offset, pan: sign * (kind === 'wood' ? .21 : -.29) });
-    if (kind !== 'wood' || offset >= 5.85) return;
-    const now = audio.currentTime;
-    const at = (seconds) => now + Math.max(0, seconds - offset);
-    for (const gain of [fireGain, fireTone.gain]) gain.cancelScheduledValues(now);
-    fireGain.setTargetAtTime(room.fireLevel * 1.38, at(.58), .34);
-    fireTone.gain.setTargetAtTime(2.1, at(.58), .35);
-    fireGain.setTargetAtTime(room.fireLevel, at(5.85), .40);
-    fireTone.gain.setTargetAtTime(room.fireTone, at(5.85), .36);
-  });
+  if (kind === 'whisk') {
+    whiskTake = 1 - whiskTake;
+    whisk.setAttribute('aria-disabled','true');
+    const activate = (recordings) => {
+      if (ritual !== step) return;
+      // Use the time at which the cue starts as the visual timeline origin.
+      step.start = performance.now();
+      lastAction = step.start;
+      const buffer = recordings?.[step.take];
+      if (!buffer) return;
+      const now = audio.currentTime;
+      play(buffer, { volume: room.whiskLevel, pan: sign * -.19, rise: .012 });
+      duckWeather(now, now + 5.75, .43);
+      duckFire(now, now + 5.7, .75);
+    };
+    if (whiskReady) whiskReady.then(activate);
+    else activate();
+  } else {
+    stokesUntil = step.start + 430000;
+    readiness?.then(() => {
+      if (!buffers?.wood || ritual !== step) return;
+      const offset = (performance.now() - step.start) / 1000;
+      if (offset >= buffers.wood.duration) return;
+      play(buffers.wood, { volume: .96, offset, pan: sign * .21 });
+      const now = audio.currentTime;
+      const at = (seconds) => now + Math.max(0, seconds - offset);
+      duckWeather(now, at(6.65), .52);
+      if (!fireGain || offset >= 5.85) return;
+      for (const gain of [fireGain, fireTone.gain]) gain.cancelScheduledValues(now);
+      fireGain.setTargetAtTime(room.fireLevel * 1.38, at(.58), .34);
+      fireTone.gain.setTargetAtTime(2.1, at(.58), .35);
+      fireGain.setTargetAtTime(room.fireLevel, at(5.85), .40);
+      fireTone.gain.setTargetAtTime(room.fireTone, at(5.85), .36);
+    });
+  }
   scheduleRitual();
 }
 
+// Contact peaks in the two published whisk recordings, in seconds.
+const whiskStrokes = [
+  [[1.03,.82],[1.48,.84],[1.96,.93],[2.75,.82],[3.25,1],[3.72,.98],[4.17,.71]],
+  [[1.02,.72],[1.48,.83],[1.91,.94],[2.34,1],[2.78,.93],[3.24,.82],[3.74,.90],[4.25,.78]]
+];
+const ease = (p) => p*p*(3-2*p);
+
 function drawWhisk(t, take) {
   const prop = placement.whisk;
-  const beats = take === 0 ? [1.03,1.49,1.98,3.24,3.71,4.17] : [1.01,1.48,2.34,2.79,3.24,3.76,4.25];
-  const smooth = (p) => p*p*(3-2*p);
+  const k = placement.effectScale;
   const rise = t >= 0 && !motion.matches
-    ? smooth(clamp((t-.18)/.56))*smooth(clamp((5.72-t)/1.07)) : 0;
-  let swing = 0;
+    ? ease(clamp((t-.05)/.78))*ease(clamp((5.72-t)/1.07)) : 0;
+  let stroke = 0;
   if (rise) {
-    for (const beat of beats) {
-      const p = (t-beat+.23)/.51;
-      if (p>0 && p<1) swing += Math.sin(Math.PI*p)**2*.81;
+    for (const [peak, weight] of whiskStrokes[take]) {
+      const since = t-peak;
+      if (since < -.16 || since > .25) continue;
+      stroke += weight * (since < 0
+        ? ease(clamp(1+since/.16))
+        : (1-ease(clamp(since/.25))));
     }
   }
-  const x = ox + (prop.x + sign*(swing*17-rise*20)*placement.effectScale)*scale;
-  const y = oy + (prop.y + (swing*22-rise*57)*placement.effectScale)*scale;
+  const x = ox + (prop.x + sign*(stroke*20-rise*22)*k)*scale;
+  const y = oy + (prop.y + (stroke*29-rise*62)*k)*scale;
   whisk.style.width = prop.width*scale+'px';
-  whisk.style.transform = 'translate('+x+'px,'+y+'px) rotate('+((prop.angle - rise*23 + swing*18)*sign)+
-    'deg) scaleX('+sign*(1-.07*swing)+')';
+  whisk.style.transform = 'translate('+x+'px,'+y+'px) rotate('+((prop.angle - rise*20 + stroke*25)*sign)+
+    'deg) scaleX('+sign*(1-.09*stroke)+')';
+
+  if (motion.matches || rise <= 0) return;
+  for (const [i, start] of [[0,5.08],[1,5.61]]) {
+    const age=t-start;
+    if (age<0 || age>.29) continue;
+    const leafX = prop.x + (sign > 0 ? .27 : 1.39)*prop.width;
+    effects.circle(leafX+sign*(age*11+i*14)*k, prop.y+(-9+i*6+age*age*230)*k,
+      (1.45-age*1.1)*k,'rgba(244,214,178,'+(.66*(1-age/.29))+')');
+  }
 }
 
 function resize() {
@@ -431,7 +520,7 @@ function draw(now) {
   paint.clearRect(0, 0, canvas.width / pixelRatio, canvas.height / pixelRatio);
   paint.translate(ox, oy);
   paint.scale(scale, scale);
-  const elapsed = ritual ? (now - ritual.start)/1000 : -1;
+  const elapsed = ritual && ritual.start !== null ? (now - ritual.start)/1000 : -1;
   const wood = ritual?.kind === 'wood' ? elapsed : -1;
   if (wood >= 3.23 && fuelAdded < ritual.start) fuelAdded = ritual.start + 3230;
   weather.draw(now, placement.pane, storm, placement.effectScale);
@@ -440,7 +529,8 @@ function draw(now) {
   drawWhisk(ritual?.kind === 'whisk' ? elapsed : -1, ritual?.take);
   if (ritual && elapsed >= (ritual.kind === 'wood' ? 7.15 : 6.4)) {
     ritual = null;
-    setBusy(false);
+    whisk.removeAttribute('aria-disabled');
+    finishAction();
   }
 
   const t = activePour ? (now - activePour.start) / 1000 : 0;
@@ -454,7 +544,7 @@ function draw(now) {
     }
     if (t >= 11) {
       activePour = null;
-      setBusy(false);
+      finishAction();
     }
   }
   effects.drawSteam(now);
@@ -541,7 +631,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 pourButton.addEventListener('click', beginPour);
 ladle.addEventListener('click', beginPour);
-whisk.addEventListener('click', () => beginRitual('whisk'));
+whisk.addEventListener('click', requestWhisk);
 stoveButton.addEventListener('click', () => beginRitual('wood'));
 document.addEventListener('visibilitychange', () => {
   schedulePour();

@@ -1,8 +1,8 @@
 export const rooms = {
   winter: {
-    beds: [{ name: 'snow', level: .38 }],
-    fire: 'iron-fire', fireLevel: .32, fireTone: -3.1,
-    warm: 83, pourLevel: 1.02, whiskLevel: .70,
+    beds: [{ name: 'snow', level: .17 }],
+    fire: 'iron-fire', fireLevel: .50, fireTone: -3.1,
+    warm: 83, pourLevel: 1.32, whiskLevel: 1.16,
     wide: {
       width: 1536, height: 1024, effectScale: 1.02, ladleWidth: 222,
       bucket: { x: 634, y: 637, lip: 657 },
@@ -31,9 +31,9 @@ export const rooms = {
     }
   },
   storm: {
-    beds: [{ name: 'rain', level: .40 }, { name: 'roof', level: .55 }],
-    fire: 'fire', fireLevel: .14, fireTone: -4,
-    warm: 85, pourLevel: .88, whiskLevel: .83,
+    beds: [{ name: 'rain', level: .19 }, { name: 'roof', level: .20 }],
+    fire: 'fire', fireLevel: .35, fireTone: -4,
+    warm: 85, pourLevel: 1.08, whiskLevel: 1.18,
     wide: {
       width: 1536, height: 1024, effectScale: 1.02, ladleWidth: 226,
       bucket: { x: 991, y: 687, lip: 712 },
