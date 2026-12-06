@@ -40,7 +40,7 @@ export const rooms = {
       stones: { x: 476, y: 486 },
       whisk: { x: 1000, y: 835, width: 181, angle: -13 },
       gauge: { x: 753, y: 580, size: 93 },
-      pane: { x: 524, y: 99, w: 655, h: 320 },
+      pane: { x: 524, y: 99, w: 655, h: 320, lake: { x: 924, y: 309, w: 246, h: 104 } },
       stove: {
         door: { x: 370, y: 617, w: 232, h: 212 },
         glass: { x: 406, y: 653, w: 152, h: 141 },
@@ -53,7 +53,7 @@ export const rooms = {
       stones: { x: 247, y: 691 },
       whisk: { x: 493, y: 1084, width: 183, angle: -12 },
       gauge: { x: 463, y: 713, size: 110 },
-      pane: { x: 278, y: 201, w: 484, h: 335,
+      pane: { x: 278, y: 201, w: 484, h: 335, lake: { x: 557, y: 441, w: 198, h: 89 },
         clip: [[272,182],[766,201],[766,541],[272,541]] },
       stove: {
         door: { x: 134, y: 839, w: 252, h: 268 },
