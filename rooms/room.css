@@ -75,3 +75,6 @@ button:disabled {cursor:default}
 .stove-switch:hover:not([aria-disabled=true]) {box-shadow:inset 0 0 0 1px #ffc47c39}
 .room-prop[aria-disabled=true] {cursor:default}
 .whisk::before {content:"";position:absolute;inset:-9px;border-radius:20px}
+
+.pour.is-pending {background:#3c271cdd;border-color:#ffc68991}
+.prop-anchor {position:absolute;z-index:1;transform:translate(-50%,-50%);cursor:pointer;touch-action:manipulation}

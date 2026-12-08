@@ -28,7 +28,14 @@ const settingsButton = byId('settings-button');
 const effects = createEffects(paint, motion, byId('temperature'));
 const stove = createStove(paint, motion, id, roomImage);
 const weather = createWeather(paint, motion, roomImage);
-const manual = [ladle, pourButton, stoveButton];
+const anchors = [[ladle, document.createElement('span')], [whisk, document.createElement('span')]];
+for (const [control, anchor] of anchors) {
+  anchor.className = 'prop-anchor';
+  anchor.setAttribute('aria-hidden', 'true');
+  anchor.hidden = true;
+  anchor.addEventListener('click', () => control.click());
+  scene.append(anchor);
+}
 const splashTime = 2.49;
 const pourEnd = 4.7;
 const clearTime = 33;
@@ -109,21 +116,22 @@ try {
 } catch {
   // The live audio context can decode the prefetched bytes instead.
 }
-const whiskSounds = ['whisk-1','whisk-2'].map((name) => {
+const pourPrefix = storm ? 'pour' : 'winter-pour';
+const cueSounds = new Map(['whisk-1','whisk-2',pourPrefix+'-1',pourPrefix+'-2','stove-cue'].map((name) => {
   const recording = { bytes: audioBytes(name).catch(() => null), buffer: null, pending: null };
   if (decoder) {
     recording.pending = recording.bytes.then(bytes => bytes && decoder.decodeAudioData(bytes.slice(0)))
       .then(buffer => { recording.buffer = buffer; return buffer; })
       .catch(() => null);
   }
-  return recording;
-});
+  return [name, recording];
+}));
 
-async function readyWhisk(take) {
-  const recording = whiskSounds[take];
+async function readyCue(name) {
+  const recording = cueSounds.get(name);
   const decoded = recording.buffer || await recording.pending;
   if (decoded || !audio) return decoded;
-  const bytes = await recording.bytes || await audioBytes('whisk-' + (take+1));
+  const bytes = await recording.bytes || await audioBytes(name);
   recording.buffer = await audio.decodeAudioData(bytes.slice(0));
   return recording.buffer;
 }
@@ -153,7 +161,7 @@ function play(buffer, { volume, loop = false, offset = 0, rise = .025, pan = 0, 
 
 function startAudio() {
   if (audio) {
-    audio.resume().catch(showSoundError);
+    if (audio.state !== 'running') audio.resume().catch(showSoundError);
     return;
   }
   try {
@@ -167,7 +175,6 @@ function startAudio() {
     limiter.ratio.value = 4;
     master.connect(limiter).connect(audio.destination);
     audio.resume().catch(showSoundError);
-    const prefix = storm ? 'pour' : 'winter-pour';
     const tries = new Map();
     const load = (name) => {
       if (!tries.has(name)) tries.set(name, decode(name).catch((error) => {
@@ -177,8 +184,8 @@ function startAudio() {
       return tries.get(name);
     };
     if (!decoder) {
-      whiskSounds.forEach((recording, take) => {
-        recording.pending = readyWhisk(take).catch(() => null);
+      cueSounds.forEach((recording, name) => {
+        recording.pending = readyCue(name).catch(() => null);
       });
     }
     room.beds.forEach((bed, i) => {
@@ -196,10 +203,9 @@ function startAudio() {
       if (fire) fireGain = play(fire, { volume: room.fireLevel, loop: true,
         offset: Math.random() * fire.duration, rise: 1.2, pan: sign * .18, bus: fireTone }).level.gain;
     });
-    const files = [prefix + '-1', prefix + '-2', 'stove-cue', ...(storm ? ['thunder-a', 'thunder-b'] : [])];
-    readiness = Promise.all(files.map(load)).then(([first, second, wood, thunderA, thunderB]) => {
-      buffers = { pours: [first, second], wood, thunder: [thunderA, thunderB] };
-    });
+    readiness = storm ? Promise.all(['thunder-a','thunder-b'].map(load)).then((recordings) => {
+      buffers = { thunder: recordings };
+    }) : null;
     updateSoundControls();
   } catch {
     showSoundError();
@@ -247,23 +253,43 @@ function scheduleThunder(first = false) {
   }, delay);
 }
 
+function fadeAction(action) {
+  if (!action?.channel) return;
+  const { level, source } = action.channel;
+  const now = audio.currentTime;
+  level.gain.setTargetAtTime(0, now, .05);
+  source.stop(now + .27);
+}
+
+function startCue(name, stillCurrent, activate) {
+  const cached = cueSounds.get(name).buffer;
+  if (cached) {
+    if (stillCurrent()) activate(cached);
+    return;
+  }
+  readyCue(name).catch(() => {
+    showSoundError();
+    return null;
+  }).then(buffer => { if (stillCurrent()) activate(buffer); });
+}
+
 function beginPour() {
-  if (!entered || activePour || ritual) return;
+  if (!entered) return;
+  startAudio();
   stopThunder();
-  const event = { start: performance.now(), landed: false };
+  fadeAction(activePour);
+  const event = { start: null, landed: false };
   activePour = event;
-  lastAction = event.start;
-  setBusy(true);
+  pourButton.classList.add('is-pending');
+  lastAction = performance.now();
   nextPour = nextPour === 1 ? 2 : 1;
-  const take = nextPour - 1;
-  readiness?.then(() => {
-    if (!buffers || activePour !== event) return;
-    const offset = (performance.now() - event.start) / 1000;
-    const pour = buffers.pours[take];
-    if (!pour || offset >= splashTime) return;
-    play(pour, { volume: room.pourLevel, offset, pan: sign * .17 });
-    const now = audio.currentTime;
-    const impact = now + splashTime - offset;
+  startCue(pourPrefix + '-' + nextPour, () => activePour === event, (buffer) => {
+    event.start = performance.now();
+    pourButton.classList.remove('is-pending');
+    if (!buffer || !audio) return;
+    event.channel = play(buffer, { volume: room.pourLevel, pan: sign * .17 });
+    const now = event.channel.startedAt;
+    const impact = now + splashTime;
     duckWeather(now, impact + 5.3, .46);
     if (!ritual) duckFire(impact, impact + 4.5, .82);
   });
@@ -290,28 +316,25 @@ function duckFire(at, recover, depth) {
 }
 
 function requestWhisk() {
-  if (!entered || whiskAction) return;
-  if (audio && audio.state !== 'running') audio.resume().catch(showSoundError);
+  if (!entered) return;
+  startAudio();
   stopThunder();
+  fadeAction(whiskAction);
   const action = { requestedAt: performance.now(), visualStart: null, audioStart: null, take: whiskTake };
   lastAction = action.requestedAt;
   whiskTake = 1-whiskTake;
   whiskAction = action;
-  whisk.setAttribute('aria-disabled','true');
 
   const activate = (buffer) => {
     if (whiskAction !== action) return;
     action.visualStart = performance.now();
-    if (!buffer) return;
-    action.audioStart = play(buffer, { volume: room.whiskLevel, pan: sign * -.19, rise: .012 }).startedAt;
+    if (!buffer || !audio) return;
+    action.channel = play(buffer, { volume: room.whiskLevel, pan: sign * -.19, rise: .012 });
+    action.audioStart = action.channel.startedAt;
     duckWeather(action.audioStart, action.audioStart + 5.75, .43);
     if (!ritual && !activePour) duckFire(action.audioStart, action.audioStart + 5.7, .75);
   };
-  if (whiskSounds[action.take].buffer) activate(whiskSounds[action.take].buffer);
-  else readyWhisk(action.take).then(activate).catch(() => {
-    showSoundError();
-    activate(null);
-  });
+  startCue('whisk-' + (action.take+1), () => whiskAction === action, activate);
   scheduleRitual();
 }
 
@@ -325,13 +348,6 @@ function whiskTime(action, now) {
     ? Math.min(audio.currentTime, output.contextTime + Math.max(0, now-output.performanceTime)/1000)
     : audio.currentTime;
   return Math.max(0, audible-action.audioStart);
-}
-
-function setBusy(busy) {
-  for (const control of manual) {
-    if (busy) control.setAttribute('aria-disabled', 'true');
-    else control.removeAttribute('aria-disabled');
-  }
 }
 
 function scheduleRitual() {
@@ -350,27 +366,26 @@ function scheduleRitual() {
 }
 
 function beginStove() {
-  if (!entered || activePour || ritual) return;
+  if (!entered) return;
+  startAudio();
   stopThunder();
-  const step = { start: performance.now() };
-  lastAction = step.start;
+  fadeAction(ritual);
+  const step = { start: null };
+  lastAction = performance.now();
   ritual = step;
-  setBusy(true);
-  stokesUntil = step.start + 430000;
-  readiness?.then(() => {
-    if (!buffers?.wood || ritual !== step) return;
-    const offset = (performance.now() - step.start) / 1000;
-    if (offset >= buffers.wood.duration) return;
-    play(buffers.wood, { volume: .96, offset, pan: sign * .21 });
-    const now = audio.currentTime;
-    const at = (seconds) => now + Math.max(0, seconds - offset);
-    duckWeather(now, at(6.65), .52);
-    if (!fireGain || offset >= 5.85) return;
+  stokesUntil = lastAction + 430000;
+  startCue('stove-cue', () => ritual === step, (buffer) => {
+    step.start = performance.now();
+    if (!buffer || !audio) return;
+    step.channel = play(buffer, { volume: .96, pan: sign * .21 });
+    const now = step.channel.startedAt;
+    duckWeather(now, now+6.65, .52);
+    if (!fireGain) return;
     for (const gain of [fireGain, fireTone.gain]) gain.cancelScheduledValues(now);
-    fireGain.setTargetAtTime(room.fireLevel * 1.38, at(.58), .34);
-    fireTone.gain.setTargetAtTime(2.1, at(.58), .35);
-    fireGain.setTargetAtTime(room.fireLevel, at(5.85), .40);
-    fireTone.gain.setTargetAtTime(room.fireTone, at(5.85), .36);
+    fireGain.setTargetAtTime(room.fireLevel * 1.38, now+.58, .34);
+    fireTone.gain.setTargetAtTime(2.1, now+.58, .35);
+    fireGain.setTargetAtTime(room.fireLevel, now+5.85, .40);
+    fireTone.gain.setTargetAtTime(room.fireTone, now+5.85, .36);
   });
   scheduleRitual();
 }
@@ -430,6 +445,16 @@ function resize() {
     const now = performance.now();
     if (now - lastPour < clearTime * 1000) effects.addSteam(lastPour, placement.stones, placement.effectScale);
   }
+  const b = placement.bucket, w = placement.whisk;
+  const centers = [
+    [b.x, b.y-4, placement.ladleWidth*.30, placement.ladleWidth*.23],
+    [w.x+(sign>0 ? .33 : 1.30)*w.width, w.y+w.width*.24, w.width*.66, w.width*.55]
+  ];
+  anchors.forEach(([, anchor], i) => {
+    const [x,y,width,height] = centers[i];
+    anchor.style.cssText = 'left:'+(ox+x*scale)+'px;top:'+(oy+y*scale)+'px;width:'+
+      Math.max(44,width*scale)+'px;height:'+Math.max(44,height*scale)+'px';
+  });
   const door=placement.stove.door;
   stoveButton.style.cssText='left:'+(ox+door.x*scale)+'px;top:'+(oy+door.y*scale)+'px;width:'+
     door.w*scale+'px;height:'+door.h*scale+'px';
@@ -552,7 +577,7 @@ function draw(now) {
   paint.clearRect(0, 0, canvas.width / pixelRatio, canvas.height / pixelRatio);
   paint.translate(ox, oy);
   paint.scale(scale, scale);
-  const wood = ritual ? (now-ritual.start)/1000 : -1;
+  const wood = ritual?.start != null ? (now-ritual.start)/1000 : -1;
   if (wood >= 3.23 && fuelAdded < ritual.start) fuelAdded = ritual.start + 3230;
   weather.draw(now, placement.pane, storm, placement.effectScale);
   stove.draw(now, placement.stove, placement === room.portrait ? 'portrait' : 'wide', wood, (now-fuelAdded)/1000);
@@ -560,17 +585,11 @@ function draw(now) {
   if (whiskAction) {
     const elapsed = whiskTime(whiskAction, now);
     drawWhisk(elapsed, whiskAction.take, (now-whiskAction.requestedAt)/1000);
-    if (elapsed >= 6.4) {
-      whiskAction = null;
-      whisk.removeAttribute('aria-disabled');
-    }
+    if (elapsed >= 6.4) whiskAction = null;
   } else drawWhisk(-1, 0);
-  if (ritual && wood >= 7.15) {
-    ritual = null;
-    setBusy(false);
-  }
+  if (wood >= 7.15) ritual = null;
 
-  const t = activePour ? (now - activePour.start) / 1000 : 0;
+  const t = activePour?.start != null ? (now - activePour.start) / 1000 : 0;
   drawLadle(t < pourEnd ? t : 0);
   if (activePour) {
     drawWater(t);
@@ -579,10 +598,7 @@ function draw(now) {
       lastPour = activePour.start + splashTime * 1000;
       if (t <= clearTime) effects.addSteam(lastPour, placement.stones, placement.effectScale);
     }
-    if (t >= 11) {
-      activePour = null;
-      setBusy(false);
-    }
+    if (t >= 11) activePour = null;
   }
   effects.drawSteam(now);
 }
@@ -605,6 +621,7 @@ byId('enter').addEventListener('click', (event) => {
   startAudio();
   for (const name of ['header', 'main-control', 'ladle', 'whisk', 'stove-switch']) byId(name).hidden = false;
   byId('entry').hidden = true;
+  for (const [, anchor] of anchors) anchor.hidden = false;
   fullscreen.hidden = !document.fullscreenEnabled;
   if (event.detail === 0) pourButton.focus({ preventScroll: true });
   schedulePour();

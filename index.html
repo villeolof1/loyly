@@ -75,6 +75,8 @@ button:disabled {cursor:default}
   .settings {top:65px;max-height:calc(100dvh - 78px)}
 }
 @media (prefers-reduced-motion:reduce) {*,*::before,*::after {transition:none!important}}
+.pour.is-pending {background:#3c271cdd;border-color:#ffc68991}
+.prop-anchor {position:absolute;z-index:1;transform:translate(-50%,-50%);cursor:pointer;touch-action:manipulation}
 </style>
 </head>
 <body>
@@ -152,7 +154,14 @@ button:disabled {cursor:default}
   const doorImage = byId('stove-door-art');
   const fireboxImage = byId('open-stove-art');
   const logImage = byId('log-art');
-  const manualButtons = [pourButton, ladle, whisk, stoveSwitch];
+  const anchors = [[ladle, document.createElement('span')], [whisk, document.createElement('span')]];
+  for (const [control, anchor] of anchors) {
+    anchor.className = 'prop-anchor';
+    anchor.setAttribute('aria-hidden', 'true');
+    anchor.hidden = true;
+    anchor.addEventListener('click', () => control.click());
+    scene.append(anchor);
+  }
   const fullscreen = byId('fullscreen');
   const settings = byId('settings');
   const settingsButton = byId('settings-button');
@@ -196,7 +205,7 @@ button:disabled {cursor:default}
   let entered = false;
   let muted = false;
   let autoTimer;
-  let activeMoment = null;
+  const active = new Map();
   let quietUntil = 0;
   let pausedAt = null;
   let refuelAt = -Infinity;
@@ -205,9 +214,7 @@ button:disabled {cursor:default}
   let previousFrame = -Infinity;
   let previousTemperature = 85;
   let raf = 0;
-  let audio, master, fire, fireGain, fireTone, loading;
-  let recordings = [];
-  let ritualChannel;
+  let audio, master, fire, fireGain, fireTone;
   let previousTake = Math.random() > .5 ? 2 : 1;
   let whiskTake = Math.random() > .5 ? 4 : 3;
 
@@ -242,15 +249,51 @@ button:disabled {cursor:default}
     if (master) master.gain.setTargetAtTime(muted ? 0 : (+slider.value / 100) ** 1.35, audio.currentTime, .08);
   }
 
-  function decodeClip(encoded) {
+  function decodeClip(context, encoded) {
     const str = atob(encoded);
     const bytes = Uint8Array.from(str, (char) => char.charCodeAt(0));
-    return audio.decodeAudioData(bytes.buffer);
+    return context.decodeAudioData(bytes.buffer);
   }
+
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  let decoder;
+  try {
+    if (Offline) decoder = new Offline(1, 1, 44100);
+  } catch {
+    // Older browsers can decode with the live audio context.
+  }
+  const cueCache = files.map(() => ({ buffer: null, pending: null }));
+
+  function loadCue(index) {
+    const record = cueCache[index];
+    if (!record.pending) {
+      record.pending = Promise.resolve().then(async () => {
+        if (decoder && index !== 0) {
+          try {
+            return await decodeClip(decoder, files[index]);
+          } catch {
+            // Retry on the live audio context when available.
+          }
+        }
+        return audio ? decodeClip(audio, files[index]) : null;
+      }).then(buffer => {
+        record.buffer = buffer;
+        if (!buffer) record.pending = null;
+        return buffer;
+      }).catch(() => {
+        record.pending = null;
+        showSoundError();
+        return null;
+      });
+    }
+    return record.pending;
+  }
+
+  if (decoder) for (const index of [1,2,3,4,5]) loadCue(index);
 
   function startAudio() {
     if (audio) {
-      audio.resume().catch(showSoundError);
+      if (audio.state !== 'running') audio.resume().catch(showSoundError);
       return;
     }
     try {
@@ -266,10 +309,11 @@ button:disabled {cursor:default}
       limiter.release.value = .18;
       master.connect(limiter).connect(audio.destination);
       audio.resume().catch(showSoundError);
-      loading = Promise.all(files.map(decodeClip)).then((clips) => {
-        recordings = clips;
+      for (const index of [1,2,3,4,5]) loadCue(index);
+      loadCue(0).then((clip) => {
+        if (!clip) return;
         fire = audio.createBufferSource();
-        fire.buffer = clips[0];
+        fire.buffer = clip;
         fire.loop = true;
         fireGain = audio.createGain();
         fireGain.gain.value = 0;
@@ -279,7 +323,7 @@ button:disabled {cursor:default}
         fireTone.gain.value = -2.3;
         fire.connect(fireTone).connect(fireGain).connect(master);
         fireGain.gain.setTargetAtTime(.48, audio.currentTime, .95);
-        fire.start(0, Math.random() * clips[0].duration);
+        fire.start(0, Math.random() * clip.duration);
       }).catch(showSoundError);
       updateSoundControls();
     } catch {
@@ -293,47 +337,52 @@ button:disabled {cursor:default}
     status.hidden = false;
   }
 
+  function stopMoment(moment) {
+    if (!moment?.channel) return;
+    const { level, source } = moment.channel;
+    const now = audio.currentTime;
+    level.gain.setTargetAtTime(0, now, .05);
+    source.stop(now + .27);
+  }
+
   function playMoment(moment, index, volume) {
-    if (!audio || !loading) return;
-    loading.then(() => {
-      if (!recordings.length || activeMoment !== moment) return;
-      const elapsed = (performance.now() - moment.start) / 1000;
-      const buffer = recordings[index];
-      if (elapsed >= buffer.duration) return;
+    const play = (buffer) => {
+      if (active.get(moment.kind) !== moment) return;
+      moment.start = performance.now();
+      if (moment.kind === 'pour') pourButton.classList.remove('is-pending');
+      if (!audio || !buffer) return;
 
       const now = audio.currentTime;
-      if (ritualChannel) {
-        ritualChannel.level.gain.setTargetAtTime(0, now, .09);
-        ritualChannel.source.stop(now + .5);
-      }
       const source = audio.createBufferSource();
       const level = audio.createGain();
       level.gain.value = volume;
       source.buffer = buffer;
       source.connect(level).connect(master);
-      ritualChannel = { source, level };
+      moment.channel = { source, level };
       source.onended = () => {
         source.disconnect();
         level.disconnect();
-        if (ritualChannel?.source === source) ritualChannel = null;
+        moment.channel = null;
       };
-      source.start(now, elapsed);
+      source.start(now);
 
-      const at = (seconds) => now + Math.max(0, seconds - elapsed);
-      if (moment.kind === 'pour' && elapsed < splashTime + 8.3) {
+      if (!fireGain) return;
+      if (moment.kind === 'pour' && !active.has('stove')) {
         fireGain.gain.cancelScheduledValues(now);
-        fireGain.gain.setTargetAtTime(.34, at(splashTime), .34);
-        fireGain.gain.setTargetAtTime(.48, at(splashTime + 8.3), 2.0);
+        fireGain.gain.setTargetAtTime(.34, now+splashTime, .34);
+        fireGain.gain.setTargetAtTime(.48, now+splashTime+8.3, 2.0);
       }
-      if (moment.kind === 'stove' && elapsed < 6.1) {
+      if (moment.kind === 'stove') {
         fireGain.gain.cancelScheduledValues(now);
         fireTone.gain.cancelScheduledValues(now);
-        fireGain.gain.setTargetAtTime(.59, at(.58), .33);
-        fireTone.gain.setTargetAtTime(1.7, at(.58), .36);
-        fireGain.gain.setTargetAtTime(.48, at(5.85), .38);
-        fireTone.gain.setTargetAtTime(-2.3, at(5.85), .33);
+        fireGain.gain.setTargetAtTime(.59, now+.58, .33);
+        fireTone.gain.setTargetAtTime(1.7, now+.58, .36);
+        fireGain.gain.setTargetAtTime(.48, now+5.85, .38);
+        fireTone.gain.setTargetAtTime(-2.3, now+5.85, .33);
       }
-    });
+    };
+    if (cueCache[index].buffer || !audio) play(cueCache[index].buffer);
+    else loadCue(index).then(play);
   }
 
   function allowAutomatic(kind) {
@@ -362,27 +411,30 @@ button:disabled {cursor:default}
     if (!next) return;
     autoTimer = setTimeout(() => {
       if (document.hidden || !allowAutomatic(next.kind)) return;
-      if (activeMoment) quietUntil = Math.max(quietUntil, performance.now() + 1000);
-      if (performance.now() >= quietUntil && !activeMoment) beginMoment(next.kind);
+      if (active.size) quietUntil = Math.max(quietUntil, performance.now() + 1000);
+      if (performance.now() >= quietUntil && !active.size) beginMoment(next.kind);
       else scheduleAuto();
     }, Math.max(4, next.due - now));
   }
 
   function beginMoment(kind) {
-    if (!entered || activeMoment) return;
+    if (!entered) return;
+    startAudio();
     const start = performance.now();
-    activeMoment = { kind, start, landed: false };
+    stopMoment(active.get(kind));
+    const moment = { kind, start: null, landed: false };
+    active.set(kind, moment);
     const seconds = kind === 'pour' ? splashTime + steamTail : moments[kind].duration;
-    quietUntil = start + (seconds + 32) * 1000;
-    for (const control of manualButtons) control.setAttribute('aria-disabled', 'true');
+    quietUntil = Math.max(quietUntil, start + (seconds + 32) * 1000);
     if (kind === 'pour') {
+      pourButton.classList.add('is-pending');
       previousTake = previousTake === 1 ? 2 : 1;
-      playMoment(activeMoment, previousTake, .84);
+      playMoment(moment, previousTake, .84);
     } else if (kind === 'whisk') {
       whiskTake = whiskTake === 3 ? 4 : 3;
-      playMoment(activeMoment, whiskTake, .73);
+      playMoment(moment, whiskTake, .73);
     } else {
-      playMoment(activeMoment, 5, .82);
+      playMoment(moment, 5, .82);
     }
     planMoment(kind, start);
     scheduleAuto();
@@ -417,6 +469,12 @@ button:disabled {cursor:default}
     ox = (frameWidth - 1536 * scale) * .48;
     oy = (frameHeight - 1024 * scale) * .52;
     positionLadle(neutral);
+    const centers = [[bucket.x, bucket.y-8, 77, 58], [575, 858, 112, 90]];
+    anchors.forEach(([, anchor], i) => {
+      const [x,y,width,height] = centers[i];
+      anchor.style.cssText = 'left:'+(ox+x*scale)+'px;top:'+(oy+y*scale)+'px;width:'+
+        Math.max(44,width*scale)+'px;height:'+Math.max(44,height*scale)+'px';
+    });
     stoveSwitch.style.cssText = 'left:' + (ox + 820 * scale) + 'px;top:' + (oy + 652 * scale) +
       'px;width:' + (200 * scale) + 'px;height:' + (174 * scale) + 'px';
     render(performance.now());
@@ -893,11 +951,12 @@ button:disabled {cursor:default}
     paint.translate(ox, oy);
     paint.scale(scale, scale);
 
-    const state = activeMoment;
-    const t = state ? (now - state.start) / 1000 : -1;
-    const stoveTime = state?.kind === 'stove' ? t : -1;
+    const elapsed = (moment) => moment?.start != null ? (now-moment.start)/1000 : -1;
+    const pour = active.get('pour'), stove = active.get('stove');
+    const t = elapsed(pour);
+    const stoveTime = elapsed(stove);
     const opened = doorAmount(stoveTime);
-    if (stoveTime >= 3.23 && refuelAt < state.start) refuelAt = state.start + 3230;
+    if (stoveTime >= 3.23 && refuelAt < stove.start) refuelAt = stove.start + 3230;
     const burning = (now - refuelAt) / 1000;
     const fuel = burning >= 0 && burning < 30
       ? smooth(clamp(burning / 7)) * smooth(clamp((30 - burning) / 19))
@@ -911,29 +970,28 @@ button:disabled {cursor:default}
     drawLog(stoveTime, opened);
     drawDoor(opened);
     drawGauge(now);
-    drawWhisk(state?.kind === 'whisk' ? t : -1);
+    drawWhisk(elapsed(active.get('whisk')));
 
-    if (state?.kind === 'pour' && t < pourEnd) {
+    if (t >= 0 && t < pourEnd) {
       positionLadle(ladlePose(t), motion.matches ? 0 : t);
       drawWater(t);
     } else {
       positionLadle(neutral);
     }
-    if (state?.kind === 'pour' && t >= splashTime && !state.landed) {
-      state.landed = true;
-      const impact = state.start + splashTime * 1000;
+    if (pour && t >= splashTime && !pour.landed) {
+      pour.landed = true;
+      const impact = pour.start + splashTime * 1000;
       lastPour = impact;
       if (t - splashTime < steamTail) addSteam(impact);
     }
-    if (state && t >= moments[state.kind].duration) {
-      activeMoment = null;
-      for (const control of manualButtons) control.removeAttribute('aria-disabled');
+    for (const [kind, moment] of active) {
+      if (elapsed(moment) >= moments[kind].duration && !moment.channel) active.delete(kind);
     }
     drawSteam(now);
   }
 
   function tick(now) {
-    if (now - previousFrame >= (motion.matches && !activeMoment && !clouds.length ? 100 : 27)) {
+    if (now - previousFrame >= (motion.matches && !active.size && !clouds.length ? 100 : 27)) {
       render(now);
       previousFrame = now;
     }
@@ -950,6 +1008,7 @@ button:disabled {cursor:default}
     startAudio();
     for (const id of ['header', 'main-control', 'ladle', 'whisk', 'stove-switch']) byId(id).hidden = false;
     byId('entry').hidden = true;
+    for (const [, anchor] of anchors) anchor.hidden = false;
     fullscreen.hidden = !document.fullscreenEnabled;
     if (event.detail === 0) pourButton.focus({ preventScroll: true });
     scheduleAuto();
